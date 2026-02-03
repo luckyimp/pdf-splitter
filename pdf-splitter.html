@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF 拆分工具</title>
+    <script src="./pdf-splitter-lib/pdf.min.js"></script>
+    <script src="./pdf-splitter-lib/pdf-lib.min.js"></script>
+    <script src="./pdf-splitter-lib/jszip.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f5f5;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            color: #333;
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        /* 拖拽区域 */
+        .upload-area {
+            border: 3px dashed #ccc;
+            border-radius: 12px;
+            padding: 60px 20px;
+            text-align: center;
+            background: white;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .upload-area:hover,
+        .upload-area.dragover {
+            border-color: #4CAF50;
+            background: #f0f8f0;
+        }
+
+        .upload-area p {
+            color: #666;
+            font-size: 16px;
+        }
+
+        .upload-area input {
+            display: none;
+        }
+
+        /* 工具栏 */
+        .toolbar {
+            display: none;
+            background: white;
+            padding: 15px 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .toolbar.show {
+            display: flex;
+        }
+
+        .toolbar-info {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex: 1;
+        }
+
+        .info-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .info-item .label {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .info-item .value {
+            background: #4CAF50;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .toolbar-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-primary {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #45a049;
+        }
+
+        .btn-secondary {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #da190b;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* 主内容区 */
+        .main-content {
+            display: none;
+            gap: 20px;
+        }
+
+        .main-content.show {
+            display: flex;
+        }
+
+        /* PDF 预览区 */
+        .preview-section {
+            flex: 1;
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .preview-title {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        .pages-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 15px;
+        }
+
+        @media (max-width: 1200px) {
+            .pages-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .pages-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        .page-item {
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            overflow: hidden;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .page-item:hover {
+            border-color: #4CAF50;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        .page-item.split-point {
+            border-color: #ff9800;
+            border-width: 3px;
+        }
+
+        .page-item.split-point::before {
+            content: '拆分点';
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: #ff9800;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            z-index: 10;
+        }
+
+        .page-thumbnail {
+            width: 100%;
+            aspect-ratio: 0.707;
+            background: #f5f5f5;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .page-thumbnail canvas {
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        .page-number {
+            text-align: center;
+            padding: 8px;
+            background: #f5f5f5;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .split-btn {
+            width: 100%;
+            padding: 8px;
+            border: none;
+            background: #e3f2fd;
+            color: #2196F3;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+
+        .split-btn:hover:not(:disabled) {
+            background: #bbdefb;
+        }
+
+        .split-btn.active {
+            background: #ff9800;
+            color: white;
+        }
+
+        .split-btn:disabled {
+            background: #f5f5f5;
+            color: #999;
+            cursor: not-allowed;
+        }
+
+        /* 结果区 */
+        .result-section {
+            width: 350px;
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            display: none;
+        }
+
+        .result-section.show {
+            display: block;
+        }
+
+        .result-title {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #333;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .result-list {
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .result-item {
+            padding: 12px;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.3s ease;
+        }
+
+        .result-item:hover {
+            border-color: #4CAF50;
+            background: #f0f8f0;
+        }
+
+        .result-info {
+            flex: 1;
+        }
+
+        .result-name {
+            font-size: 14px;
+            font-weight: 500;
+            color: #333;
+            margin-bottom: 4px;
+        }
+
+        .result-pages {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .download-btn {
+            padding: 6px 12px;
+            background: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .download-btn:hover {
+            background: #1976D2;
+        }
+
+        .download-all-btn {
+            width: 100%;
+            margin-top: 15px;
+            padding: 12px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .download-all-btn:hover {
+            background: #45a049;
+        }
+
+        /* 使用指南 */
+        .guide-section {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .guide-title {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .guide-steps {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .guide-step {
+            flex: 1;
+            min-width: 200px;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 6px;
+            border-left: 4px solid #4CAF50;
+        }
+
+        .guide-step-number {
+            font-size: 24px;
+            font-weight: bold;
+            color: #4CAF50;
+            margin-bottom: 8px;
+        }
+
+        .guide-step-text {
+            font-size: 14px;
+            color: #666;
+            line-height: 1.5;
+        }
+
+        .guide-warning {
+            margin-top: 15px;
+            padding: 12px;
+            background: #fff3e0;
+            border-radius: 6px;
+            border-left: 4px solid #ff9800;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+        }
+
+        .guide-warning-text {
+            font-size: 13px;
+            color: #e65100;
+            line-height: 1.5;
+            flex: 1;
+        }
+
+        .guide-warning-icon {
+            font-size: 20px;
+            color: #ff9800;
+            flex-shrink: 0;
+        }
+
+        /* 进度条 */
+        .progress-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .progress-overlay.show {
+            display: flex;
+        }
+
+        .progress-box {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            text-align: center;
+            min-width: 300px;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 20px 0;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: #4CAF50;
+            transition: width 0.3s ease;
+        }
+
+        .progress-text {
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>PDF 拆分工具</h1>
+        </div>
+
+        <!-- 上传区域 -->
+        <div class="upload-area" id="uploadArea">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: #999; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <p>拖拽 PDF 文件到此处，或点击选择文件</p>
+            <input type="file" id="fileInput" accept=".pdf">
+        </div>
+
+        <!-- 工具栏 -->
+        <div class="toolbar" id="toolbar">
+            <div class="toolbar-info">
+                <div class="info-item">
+                    <span class="label">总页数:</span>
+                    <span class="value" id="totalPages">0</span>
+                </div>
+                <div class="info-item">
+                    <span class="label">拆分点:</span>
+                    <span class="value" id="splitCount">0</span>
+                </div>
+            </div>
+            <div class="toolbar-actions">
+                <button class="btn btn-secondary" id="resetBtn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                        <path d="M3 3v5h5"/>
+                    </svg>
+                    重置所有
+                </button>
+                <button class="btn btn-primary" id="splitBtn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    开始拆分
+                </button>
+            </div>
+        </div>
+
+        <!-- 使用指南 -->
+        <div class="guide-section" id="guideSection" style="display: none;">
+            <h3 class="guide-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="16" x2="12" y2="12"/>
+                    <line x1="12" y1="8" x2="12.01" y2="8"/>
+                </svg>
+                使用指南
+            </h3>
+            <div class="guide-steps">
+                <div class="guide-step">
+                    <div class="guide-step-number">1</div>
+                    <div class="guide-step-text">上传PDF文件后，在想要拆分的位置，点击页面下方的"该页开始新文件"按钮</div>
+                </div>
+                <div class="guide-step">
+                    <div class="guide-step-number">2</div>
+                    <div class="guide-step-text">可以添加多个拆分点，每个拆分点表示从该页开始一个新的PDF文件</div>
+                </div>
+                <div class="guide-step">
+                    <div class="guide-step-number">3</div>
+                    <div class="guide-step-text">设置好拆分点后，点击"开始拆分"按钮生成结果</div>
+                </div>
+            </div>
+            <div class="guide-warning">
+                <div class="guide-warning-icon">⚠</div>
+                <div class="guide-warning-text">
+                    <strong>注意：</strong>第一页不能设置为拆分点（文件必须从第一页开始）<br>
+                    <strong>打包下载：</strong>Windows 可能会拦截下载的 ZIP 文件，解压后可正常使用
+                </div>
+            </div>
+        </div>
+
+        <!-- 主内容区 -->
+        <div class="main-content" id="mainContent">
+            <!-- PDF 预览区 -->
+            <div class="preview-section">
+                <h3 class="preview-title">PDF 预览 - 点击下方按钮添加拆分点（该页开始新文件）</h3>
+                <div class="pages-grid" id="pagesGrid"></div>
+            </div>
+
+            <!-- 结果区 -->
+            <div class="result-section" id="resultSection">
+                <div class="result-title">
+                    <span>拆分结果</span>
+                    <span id="resultCount">0 个文件</span>
+                </div>
+                <div class="result-list" id="resultList"></div>
+                <button class="download-all-btn" id="downloadAllBtn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    打包下载全部
+                </button>
+                <div class="guide-warning" style="margin-top: 12px; padding: 10px;">
+                    <div class="guide-warning-icon">⚠</div>
+                    <div class="guide-warning-text" style="font-size: 12px;">
+                        Windows可能拦截ZIP文件，需解压再打开PDF
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 进度遮罩 -->
+    <div class="progress-overlay" id="progressOverlay">
+        <div class="progress-box">
+            <h3 id="progressTitle">正在处理...</h3>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+            </div>
+            <p class="progress-text" id="progressText">0%</p>
+        </div>
+    </div>
+
+    <script>
+        // 初始化 PDF.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf-splitter-lib/pdf.worker.min.js';
+
+        // 全局变量
+        let pdfDocument = null;
+        let pdfDataBuffer = null;
+        let originalFileName = '';
+        let splitPoints = new Set();
+        let splitResults = [];
+
+        // DOM 元素
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const toolbar = document.getElementById('toolbar');
+        const mainContent = document.getElementById('mainContent');
+        const pagesGrid = document.getElementById('pagesGrid');
+        const totalPagesEl = document.getElementById('totalPages');
+        const splitCountEl = document.getElementById('splitCount');
+        const resultSection = document.getElementById('resultSection');
+        const resultList = document.getElementById('resultList');
+        const resultCount = document.getElementById('resultCount');
+        const progressOverlay = document.getElementById('progressOverlay');
+
+        // 文件上传相关事件
+        uploadArea.addEventListener('click', () => fileInput.click());
+        
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0 && files[0].type === 'application/pdf') {
+                handleFile(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        // 处理文件
+        async function handleFile(file) {
+            showProgress('正在加载 PDF...', 0);
+            
+            try {
+                // 保存原文件名（去掉扩展名）
+                originalFileName = file.name.replace(/\.pdf$/i, '');
+                
+                // 读取文件数据
+                pdfDataBuffer = await file.arrayBuffer();
+                
+                // pdf.js使用数据
+                const pdfJsBuffer = pdfDataBuffer.slice(0);
+                pdfDocument = await pdfjsLib.getDocument({ data: pdfJsBuffer }).promise;
+                
+                totalPagesEl.textContent = pdfDocument.numPages;
+                splitPoints.clear();
+                updateSplitCount();
+                
+                await renderPages();
+                
+                uploadArea.style.display = 'none';
+                toolbar.classList.add('show');
+                document.getElementById('guideSection').style.display = 'block';
+                mainContent.classList.add('show');
+                resultSection.classList.remove('show');
+                
+                hideProgress();
+            } catch (error) {
+                console.error('加载PDF错误:', error);
+                alert('加载 PDF 失败: ' + error.message);
+                hideProgress();
+            }
+        }
+
+        // 渲染页面缩略图
+        async function renderPages() {
+            pagesGrid.innerHTML = '';
+            const numPages = pdfDocument.numPages;
+            
+            for (let i = 1; i <= numPages; i++) {
+                const pageItem = document.createElement('div');
+                pageItem.className = 'page-item';
+                pageItem.dataset.page = i;
+                
+                const thumbnail = document.createElement('div');
+                thumbnail.className = 'page-thumbnail';
+                
+                const pageNum = document.createElement('div');
+                pageNum.className = 'page-number';
+                pageNum.textContent = `第 ${i} 页`;
+                
+                const splitBtn = document.createElement('button');
+                splitBtn.className = 'split-btn';
+                
+                // 第一页禁用拆分点
+                if (i === 1) {
+                    splitBtn.disabled = true;
+                    splitBtn.innerHTML = `
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="18" y1="6" x2="6" y2="18"/>
+                            <line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                        首页不可拆分
+                    `;
+                } else {
+                    splitBtn.innerHTML = `
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        该页开始新文件
+                    `;
+                    splitBtn.onclick = () => toggleSplitPoint(i, pageItem, splitBtn);
+                }
+                
+                pageItem.appendChild(thumbnail);
+                pageItem.appendChild(pageNum);
+                pageItem.appendChild(splitBtn);
+                pagesGrid.appendChild(pageItem);
+                
+                renderThumbnail(i, thumbnail);
+                
+                showProgress('正在渲染页面...', Math.round((i / numPages) * 100));
+            }
+        }
+
+        // 渲染单个缩略图
+        async function renderThumbnail(pageNum, container) {
+            try {
+                const page = await pdfDocument.getPage(pageNum);
+                const scale = 0.3;
+                const viewport = page.getViewport({ scale });
+                
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                
+                await page.render({
+                    canvasContext: context,
+                    viewport: viewport
+                }).promise;
+                
+                container.appendChild(canvas);
+            } catch (error) {
+                console.error('渲染页面失败:', error);
+            }
+        }
+
+        // 切换拆分点
+        function toggleSplitPoint(pageNum, pageItem, btn) {
+            // 第一页不能设置为拆分点
+            if (pageNum === 1) {
+                alert('第一页不能设置为拆分点，文件必须从第一页开始');
+                return;
+            }
+            
+            if (splitPoints.has(pageNum)) {
+                splitPoints.delete(pageNum);
+                pageItem.classList.remove('split-point');
+                btn.classList.remove('active');
+                btn.innerHTML = `
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="5" x2="12" y2="19"/>
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    该页开始新文件
+                `;
+            } else {
+                splitPoints.add(pageNum);
+                pageItem.classList.add('split-point');
+                btn.classList.add('active');
+                btn.innerHTML = `
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                    已设置拆分点
+                `;
+            }
+            updateSplitCount();
+        }
+
+        // 更新拆分点计数
+        function updateSplitCount() {
+            splitCountEl.textContent = splitPoints.size;
+        }
+
+        // 重置按钮
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            splitPoints.clear();
+            updateSplitCount();
+            
+            document.querySelectorAll('.page-item').forEach(item => {
+                item.classList.remove('split-point');
+            });
+            
+            document.querySelectorAll('.split-btn').forEach(btn => {
+                // 跳过第一页（保持禁用状态）
+                if (!btn.disabled) {
+                    btn.classList.remove('active');
+                    btn.innerHTML = `
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        该页开始新文件
+                    `;
+                }
+            });
+            
+            resultSection.classList.remove('show');
+        });
+
+        // 开始拆分
+        document.getElementById('splitBtn').addEventListener('click', async () => {
+            if (splitPoints.size === 0) {
+                alert('请至少添加一个拆分点');
+                return;
+            }
+            
+            showProgress('正在拆分 PDF...', 0);
+            
+            try {
+                // 创建独立的数据副本
+                const pdfLibBuffer = new Uint8Array(pdfDataBuffer.slice(0));
+                const pdfDoc = await PDFLib.PDFDocument.load(pdfLibBuffer);
+                
+                // 排序拆分点
+                const sortedPoints = Array.from(splitPoints).sort((a, b) => a - b);
+                const totalPages = pdfDoc.getPageCount();
+                
+                splitResults = [];
+                let partIndex = 1;
+                
+                console.log('开始拆分，拆分点:', sortedPoints);
+                
+                // 按拆分点拆分PDF
+                for (let i = 0; i <= sortedPoints.length; i++) {
+                    let startIdx = (i === 0) ? 0 : sortedPoints[i - 1] - 1;
+                    let endIdx = (i === sortedPoints.length) ? totalPages : sortedPoints[i] - 1;
+                    
+                    console.log(`拆分第${i+1}部分: 起始索引${startIdx}, 结束索引${endIdx}`);
+                    
+                    if (startIdx < endIdx) {
+                        const newPdf = await PDFLib.PDFDocument.create();
+                        const pageIndices = [];
+                        for (let j = startIdx; j < endIdx; j++) {
+                            pageIndices.push(j);
+                        }
+                        
+                        const pages = await newPdf.copyPages(pdfDoc, pageIndices);
+                        pages.forEach(page => newPdf.addPage(page));
+                        
+                        const savedBytes = await newPdf.save();
+                        
+                        const startPage = startIdx + 1;
+                        const endPage = endIdx;
+                        
+                        console.log(`生成文件: ${startPage}-${endPage}页`);
+                        
+                        splitResults.push({
+                            name: `${originalFileName}_part_${partIndex}.pdf`,
+                            pages: `${startPage} - ${endPage}`,
+                            bytes: savedBytes
+                        });
+                        
+                        partIndex++;
+                    }
+                    
+                    showProgress('正在拆分 PDF...', Math.round((i + 1) / (sortedPoints.length + 1) * 50));
+                }
+                
+                console.log('拆分完成，共生成', splitResults.length, '个文件');
+                
+                showProgress('正在生成结果...', 100);
+                displayResults();
+                hideProgress();
+            } catch (error) {
+                console.error('拆分错误:', error);
+                alert('拆分失败: ' + error.message);
+                hideProgress();
+            }
+        });
+
+        // 显示结果
+        function displayResults() {
+            resultList.innerHTML = '';
+            resultCount.textContent = `${splitResults.length} 个文件`;
+            
+            splitResults.forEach((result) => {
+                const item = document.createElement('div');
+                item.className = 'result-item';
+                
+                const info = document.createElement('div');
+                info.className = 'result-info';
+                
+                const name = document.createElement('div');
+                name.className = 'result-name';
+                name.textContent = result.name;
+                
+                const pages = document.createElement('div');
+                pages.className = 'result-pages';
+                pages.textContent = `页码: ${result.pages}`;
+                
+                info.appendChild(name);
+                info.appendChild(pages);
+                
+                const btn = document.createElement('button');
+                btn.className = 'download-btn';
+                btn.textContent = '下载';
+                btn.onclick = () => downloadFile(result.bytes, result.name);
+                
+                item.appendChild(info);
+                item.appendChild(btn);
+                resultList.appendChild(item);
+            });
+            
+            resultSection.classList.add('show');
+        }
+
+        // 下载单个文件
+        function downloadFile(bytes, filename) {
+            try {
+                const blob = new Blob([bytes], { type: 'application/pdf' });
+                const url = window.URL.createObjectURL(blob);
+                
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename;
+                link.style.display = 'none';
+                
+                document.body.appendChild(link);
+                link.click();
+                
+                setTimeout(() => {
+                    document.body.removeChild(link);
+                    window.URL.revokeObjectURL(url);
+                }, 100);
+                
+            } catch (error) {
+                console.error('下载错误:', error);
+                alert('下载失败: ' + error.message);
+            }
+        }
+
+        // 打包下载全部
+        document.getElementById('downloadAllBtn').addEventListener('click', async () => {
+            showProgress('正在打包...', 50);
+            
+            try {
+                const zip = new JSZip();
+                
+                splitResults.forEach(result => {
+                    zip.file(result.name, result.bytes);
+                });
+                
+                const content = await zip.generateAsync({ 
+                    type: 'blob',
+                    compression: 'DEFLATE',
+                    compressionOptions: {
+                        level: 6
+                    }
+                });
+                
+                const url = window.URL.createObjectURL(content);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `${originalFileName}_split.zip`;
+                link.style.display = 'none';
+                
+                document.body.appendChild(link);
+                link.click();
+                
+                setTimeout(() => {
+                    document.body.removeChild(link);
+                    window.URL.revokeObjectURL(url);
+                }, 100);
+                
+                hideProgress();
+            } catch (error) {
+                console.error('打包错误:', error);
+                alert('打包失败: ' + error.message);
+                hideProgress();
+            }
+        });
+
+        // 显示进度
+        function showProgress(title, percent) {
+            document.getElementById('progressTitle').textContent = title;
+            document.getElementById('progressFill').style.width = percent + '%';
+            document.getElementById('progressText').textContent = percent + '%';
+            progressOverlay.classList.add('show');
+        }
+
+        // 隐藏进度
+        function hideProgress() {
+            progressOverlay.classList.remove('show');
+        }
+    </script>
+</body>
+</html>
